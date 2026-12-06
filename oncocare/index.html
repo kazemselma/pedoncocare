@@ -98,7 +98,7 @@ button,.btn{min-height:46px}
 <section class="panel"><div class="dtitle"><h3 id="dTodayTitle">📅 Today's Procedures</h3><input type="date" id="dDay"></div><div id="dToday" class="list"></div></section>
 <section class="panel attn"><h3>⚠️ Requires Staff Attention</h3><div id="dAttn" class="list"></div></section>
 </div><div class="dcol">
-<details class="panel fold"><summary>🕘 Recent Activity</summary><div id="dAct" class="list"></div><div id="actAdmin" class="hidden" style="margin-top:12px"><button type="button" class="btn danger" id="actClear">Clear recent activity</button></div></details>
+<details class="panel fold"><summary>🕘 Recent Activity</summary><div id="dAct" class="list"></div><div id="actAdmin" class="hidden" style="margin-top:12px"><button type="button" class="btn danger" id="actClear">Clear activity older than 30 days</button></div></details>
 </div></div>
 </div>
 <div id="qiView" class="dash hidden">
@@ -528,7 +528,7 @@ function renderDash(){
  renderAct()}
 const EVT={registered:'New appointment registered',edited:'Appointment edited',rescheduled:'Appointment rescheduled',cancelled:'Appointment cancelled',deleted:'Appointment deleted',reminder_sent:'Reminder submitted to WhatsApp',reminder_marked_sent:'Reminder marked as sent (manual)',reminder_failed:'Reminder failed',notice_sent:'Change/cancellation notice sent',notice_failed:'Notice failed',family_confirmed:'Family confirmed the appointment',confirmation_removed:'Family confirmation removed',access_requested:'Staff access requested',access_approved:'Staff access approved',access_declined:'Staff access declined',access_removed:'Staff access removed'};
 async function loadActivity(){const {data:r,error}=await sb.from('activity_log').select('*').order('at',{ascending:false}).limit(30);ACT=error?null:r;renderAct()}
-function renderAct(){const box=$('dAct');box.innerHTML='';$('actClear').disabled=!(ACT&&ACT.length);
+function renderAct(){const box=$('dAct');box.innerHTML='';$('actClear').disabled=ACT===null;
  if(ACT===null){box.appendChild(E('p','hint','The activity log is not set up yet. Run dashboard.sql in Supabase.'));return}
  if(!ACT.length){box.appendChild(E('p','hint','No activity recorded yet.'));return}
  ACT.forEach(e=>{const r=E('div','drow'),l=E('div'),isAcc=e.event.startsWith('access_');
@@ -536,10 +536,13 @@ function renderAct(){const box=$('dAct');box.innerHTML='';$('actClear').disabled
   const what=isAcc?(e.detail||''):[e.initials,e.procs&&e.procs.length?ORDER.filter(x=>e.procs.includes(x)).map(PLAB).join(' + '):'',e.proc_date?dmy(e.proc_date)+' '+clock(e.proc_time):''].filter(Boolean).join(' · ');
   if(what)l.appendChild(E('small',null,what));
   l.appendChild(E('small',null,new Date(e.at).toLocaleString('en-GB',{timeZone:TZ,day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true})+(e.actor_name?' · '+e.actor_name:'')));r.appendChild(l);box.appendChild(r)})}
-$('actClear').onclick=async()=>{if(!me||!me.is_admin||!ACT||!ACT.length)return;
- if(!confirm('Clear all recent activity for everyone?\n\nThis cannot be undone. It removes the activity list shown here; appointments are not affected.'))return;
- const b=$('actClear');b.disabled=true;
- const {data,error}=await sb.from('activity_log').delete().gte('at','1970-01-01').select();
+$('actClear').onclick=async()=>{if(!me||!me.is_admin||ACT===null)return;
+ const cut=new Date(Date.now()-30*864e5).toISOString(),b=$('actClear');b.disabled=true;
+ const c=await sb.from('activity_log').select('at',{count:'exact',head:true}).lt('at',cut);
+ if(c.error){alert('Could not clear activity: '+c.error.message);await loadActivity();return}
+ if(!c.count){alert('There is no activity older than 30 days.');await loadActivity();return}
+ if(!confirm('Delete '+c.count+' activity entr'+(c.count>1?'ies':'y')+' older than 30 days?\n\nThis cannot be undone. Newer entries and appointments are not affected.')){await loadActivity();return}
+ const {data,error}=await sb.from('activity_log').delete().lt('at',cut).select();
  if(error){alert('Could not clear activity: '+error.message);await loadActivity();return}
  if(!data||!data.length)alert('Nothing was deleted. The database does not allow administrators to clear activity yet. Run clear-activity.sql in Supabase.');
  await loadActivity()};
